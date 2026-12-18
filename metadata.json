@@ -1,0 +1,8 @@
+{
+  "name": "SIPARAP - Sistem Informasi Pasien Rawat Inap",
+  "description": "Sistem Informasi Pasien Rawat Inap (SIPARAP) untuk memantau data kamar, pasien, dokter penanggung jawab, dan pembaruan waktu nyata per lantai.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -89,14 +89,14 @@ export function FloorTabs({
               role="tab"
               aria-selected={isSelected}
               onClick={() => onSelectFloor(floor.key)}
-              className={`group flex flex-col justify-between rounded-xl border px-4 py-3.5 text-left backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer ${
+              className={`group flex flex-col justify-between rounded-xl border px-4 py-4 text-left backdrop-blur-md transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer sm:px-5 ${
                 isSelected
                   ? theme.activeCard
                   : `border-white/80 bg-white/80 text-slate-900 shadow-[0_4px_20px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/5 ${theme.inactiveHover}`
               }`}
             >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap">
+              <div className="flex w-full flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                <span className="font-display text-xl font-extrabold tracking-tight leading-tight whitespace-nowrap sm:text-2xl">
                   {floor.label}
                 </span>
                 <span
@@ -151,8 +151,8 @@ export function FloorTabs({
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <Building className="h-5 w-5 shrink-0 text-teal-700" aria-hidden="true" />
-            <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
+            <Building className="h-6 w-6 shrink-0 text-teal-700" aria-hidden="true" />
+            <h2 className="font-display text-2xl font-extrabold tracking-tight leading-tight text-slate-900 sm:text-3xl">
               {activeFloorInfo.label}
             </h2>
             {activeFloorInfo.key === 'nifas' && (

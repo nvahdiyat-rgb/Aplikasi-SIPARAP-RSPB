@@ -317,7 +317,7 @@ export default function App() {
       {/* Full-bleed Hospital Building Background visible cleanly to the top */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-slate-200" aria-hidden="true">
         <img
-          src="/assets/aistudio/depan_RSUD_87116254.jpeg"
+          src="./assets/aistudio/depan_RSUD_87116254.jpeg"
           alt=""
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover object-[center_35%]"

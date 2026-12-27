@@ -31,7 +31,7 @@ export function Header({ isAdmin, onOpenAdminModal, onLogoutAdmin }: HeaderProps
           {!logoError ? (
             <div className="flex h-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-amber-300/60 bg-black px-1.5 py-1 shadow-sm sm:h-14">
               <img
-                src="/assets/aistudio/LOGO_RSUD_1bae3be6.jpeg"
+                src="./assets/aistudio/LOGO_RSUD_1bae3be6.jpeg"
                 alt="Logo RSUD Pambalah Batung"
                 referrerPolicy="no-referrer"
                 onError={() => setLogoError(true)}

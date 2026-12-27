@@ -41,7 +41,7 @@ service cloud.firestore {
       return pin is string
         && pin.size() >= 1
         && pin.size() <= 32
-        && hashing.sha256(pin.utf8()).toHexString().lower() == '0ae52700162e113691ced325f12d9f6a7f6a59dc0bbc9caa635a4b64aeb039e2';
+        && hashing.sha256(pin.toUtf8()).toHexString().lower() == '0ae52700162e113691ced325f12d9f6a7f6a59dc0bbc9caa635a4b64aeb039e2';
     }
 
     function isAdminPinVerified() {

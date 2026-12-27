@@ -108,13 +108,15 @@ export function FloorTabs({
                 </span>
               </div>
 
-              <p
-                className={`mt-1 text-xs line-clamp-1 ${
-                  isSelected ? theme.activeAccentText : 'text-slate-500'
-                }`}
-              >
-                {floor.description}
-              </p>
+              {floor.key === 'nifas' && (
+                <p
+                  className={`mt-1 text-xs line-clamp-1 ${
+                    isSelected ? theme.activeAccentText : 'text-slate-500'
+                  }`}
+                >
+                  {floor.description}
+                </p>
+              )}
 
               {/* Visual Occupancy Progress Bar */}
               <div
@@ -153,10 +155,14 @@ export function FloorTabs({
             <h2 className="font-display text-xl font-bold tracking-tight text-slate-900">
               {activeFloorInfo.label}
             </h2>
-            <span aria-hidden="true" className="text-slate-300 hidden sm:inline">
-              ·
-            </span>
-            <p className="text-sm font-medium text-slate-600">{activeFloorInfo.description}</p>
+            {activeFloorInfo.key === 'nifas' && (
+              <>
+                <span aria-hidden="true" className="text-slate-300 hidden sm:inline">
+                  ·
+                </span>
+                <p className="text-sm font-medium text-slate-600">{activeFloorInfo.description}</p>
+              </>
+            )}
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 tabular-nums sm:text-sm">
             <span>

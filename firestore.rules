@@ -37,12 +37,27 @@ service cloud.firestore {
         && request.auth.token.email.lower() == 'novieahdiyat@gmail.com';
     }
 
-    function isAdmin() {
-      return isBootstrappedAdmin()
-        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    function isPinMatch(pin) {
+      return pin is string
+        && pin.size() >= 1
+        && pin.size() <= 32
+        && hashing.sha256(pin.utf8()).toHexString().lower() == '0ae52700162e113691ced325f12d9f6a7f6a59dc0bbc9caa635a4b64aeb039e2';
+    }
+
+    function isAdminPinVerified() {
+      return getAfter(/databases/$(database)/documents/_admin_gate/current).data.updatedAt == request.time
+        && isPinMatch(getAfter(/databases/$(database)/documents/_admin_gate/current).data.pin);
     }
 
     // --- Validation Blueprints ---
+    function isValidGate(data) {
+      return data.keys().hasAll(['pin', 'updatedAt'])
+        && data.keys().hasOnly(['pin', 'updatedAt'])
+        && isPinMatch(data.pin)
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
     function isValidRoom(data) {
       return data.keys().hasAll(['floor', 'roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
         && data.keys().hasOnly(['floor', 'roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
@@ -82,30 +97,35 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    // --- Collection: _admin_gate ---
+    // Non-readable document used to verify the admin PIN server-side via SHA-256 hash.
+    match /_admin_gate/{gateId} {
+      allow read: if false;
+      allow create, update: if gateId == 'current' && isValidGate(incoming());
+      allow delete: if false;
+    }
+
     // --- Collection: rooms ---
     // Public display board: visitors read rooms in real time without login.
-    // All mutations require a verified admin and atomic floor timestamp update.
+    // Writes require atomic PIN verification and floor timestamp sync.
     match /rooms/{roomId} {
       allow get: if isValidId(roomId);
       allow list: if true;
 
-      allow create: if isSignedIn()
-        && isValidId(roomId)
+      allow create: if isValidId(roomId)
         && isValidRoom(incoming())
-        && isAdmin()
+        && isAdminPinVerified()
         && getAfter(/databases/$(database)/documents/floors/$(incoming().floor)).data.updatedAt == request.time;
 
-      allow update: if isSignedIn()
-        && isValidId(roomId)
+      allow update: if isValidId(roomId)
         && isValidRoom(incoming())
-        && isAdmin()
+        && isAdminPinVerified()
         && incoming().floor == existing().floor
         && incoming().diff(existing()).affectedKeys().hasOnly(['roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
         && getAfter(/databases/$(database)/documents/floors/$(incoming().floor)).data.updatedAt == request.time;
 
-      allow delete: if isSignedIn()
-        && isValidId(roomId)
-        && isAdmin()
+      allow delete: if isValidId(roomId)
+        && isAdminPinVerified()
         && getAfter(/databases/$(database)/documents/floors/$(existing().floor)).data.updatedAt == request.time;
     }
 
@@ -115,22 +135,20 @@ service cloud.firestore {
       allow get: if isValidFloorKey(floorKey);
       allow list: if true;
 
-      allow create: if isSignedIn()
-        && isValidFloorKey(floorKey)
+      allow create: if isValidFloorKey(floorKey)
         && isValidFloorMeta(incoming())
-        && isAdmin();
+        && isAdminPinVerified();
 
-      allow update: if isSignedIn()
-        && isValidFloorKey(floorKey)
+      allow update: if isValidFloorKey(floorKey)
         && isValidFloorMeta(incoming())
-        && isAdmin()
+        && isAdminPinVerified()
         && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
 
       allow delete: if false;
     }
 
     // --- Collection: admins ---
-    // Optional delegated admin UIDs; managed exclusively by the bootstrapped admin.
+    // Reserved for bootstrapped admin account management.
     match /admins/{uid} {
       allow get: if isVerifiedUser()
         && isValidId(uid)

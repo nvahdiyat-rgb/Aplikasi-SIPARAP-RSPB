@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   AlertCircle,
   Database,
@@ -17,21 +16,21 @@ import { RoomCard } from './components/RoomCard';
 import { RoomFormModal, RoomFormPayload } from './components/RoomFormModal';
 import { RoomTable } from './components/RoomTable';
 import { ToastContainer } from './components/ToastContainer';
-import { auth, googleProvider, testConnection } from './lib/firebase';
+import { testConnection } from './lib/firebase';
 import {
-  checkIsAdminUser,
   createRoomRecord,
   deleteRoomRecord,
   EMPTY_FLOOR_TIMESTAMPS,
   emptyRoomRecord,
   getFloorLabel,
   isRoomOccupied,
-  loadAdminUnlockSession,
-  saveAdminUnlockSession,
+  loadAdminPinSession,
+  saveAdminPinSession,
   seedInitialSampleRooms,
   subscribeToFloors,
   subscribeToRooms,
   updateRoomRecord,
+  verifyAdminPin,
 } from './services/siparapStorage';
 import {
   FloorKey,
@@ -41,8 +40,6 @@ import {
   ToastMessage,
   ViewMode,
 } from './types/siparap';
-
-const ADMIN_PASSWORD = '050126';
 
 export default function App() {
   const [rooms, setRooms] = useState<RoomRecord[]>([]);
@@ -58,12 +55,9 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
 
-  const [user, setUser] = useState<User | null>(null);
-  const [isAuthorizedAdmin, setIsAuthorizedAdmin] = useState(false);
-  const [isPinUnlocked, setIsPinUnlocked] = useState<boolean>(() => loadAdminUnlockSession());
+  const [adminPin, setAdminPin] = useState<string>(() => loadAdminPinSession());
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isAuthBusy, setIsAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
@@ -90,7 +84,7 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const isAdmin = Boolean(user && isAuthorizedAdmin && isPinUnlocked);
+  const isAdmin = adminPin.length > 0;
 
   const addToast = useCallback(
     (type: ToastMessage['type'], title: string, description?: string) => {
@@ -116,35 +110,6 @@ export default function App() {
         );
       }
     });
-  }, []);
-
-  // Track Firebase Auth state & verify admin role
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      if (!currentUser) {
-        setIsAuthorizedAdmin(false);
-        setIsPinUnlocked(false);
-        saveAdminUnlockSession(false);
-        return;
-      }
-
-      void checkIsAdminUser(currentUser)
-        .then((allowed) => {
-          setIsAuthorizedAdmin(allowed);
-          if (!allowed) {
-            setIsPinUnlocked(false);
-            saveAdminUnlockSession(false);
-          }
-        })
-        .catch(() => {
-          setIsAuthorizedAdmin(false);
-          setIsPinUnlocked(false);
-          saveAdminUnlockSession(false);
-        });
-    });
-
-    return unsubscribe;
   }, []);
 
   // Real-time public subscriptions (identical live view across all devices)
@@ -191,73 +156,60 @@ export default function App() {
     };
   }, []);
 
-  const handleGoogleSignIn = async () => {
-    setIsAuthBusy(true);
-    setAuthError('');
+  const handleVerifyAdminPassword = async (
+    inputPassword: string
+  ): Promise<{ ok: boolean; errorMessage?: string }> => {
+    setIsVerifyingPin(true);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
-      const allowed = await checkIsAdminUser(result.user);
-      setIsAuthorizedAdmin(allowed);
-      if (!allowed) {
-        addToast('error', 'Akses ditolak', 'Akun Google ini tidak terdaftar sebagai admin SIPARAP.');
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Login Google dibatalkan.');
-      } else if (msg.includes('unauthorized-domain')) {
-        setAuthError(
-          'Domain ini belum diizinkan di Firebase Console (Authentication → Settings → Authorized domains).'
+      const ok = await verifyAdminPin(inputPassword);
+      if (ok) {
+        setAdminPin(inputPassword);
+        saveAdminPinSession(inputPassword);
+        setIsAuthModalOpen(false);
+        addToast(
+          'success',
+          'Mode Admin diaktifkan',
+          'Setiap perubahan akan langsung tersinkron real-time ke semua layar.'
         );
-      } else {
-        setAuthError('Gagal masuk dengan Google. Silakan coba lagi.');
+        return { ok: true };
       }
+
+      addToast('error', 'Password salah', 'Akses admin ditolak. Periksa kembali password Anda.');
+      return { ok: false, errorMessage: 'Password salah. Silakan periksa kembali dan coba lagi.' };
+    } catch {
+      addToast('error', 'Gagal memverifikasi', 'Tidak dapat terhubung ke server database.');
+      return {
+        ok: false,
+        errorMessage: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+      };
     } finally {
-      setIsAuthBusy(false);
+      setIsVerifyingPin(false);
     }
-  };
-
-  const handleGoogleSignOut = async () => {
-    setIsAuthBusy(true);
-    try {
-      await signOut(auth);
-      setIsAuthorizedAdmin(false);
-      setIsPinUnlocked(false);
-      saveAdminUnlockSession(false);
-      setAuthError('');
-    } finally {
-      setIsAuthBusy(false);
-    }
-  };
-
-  const handleVerifyAdminPassword = (inputPassword: string): boolean => {
-    if (!user || !isAuthorizedAdmin) {
-      return false;
-    }
-
-    if (inputPassword === ADMIN_PASSWORD) {
-      setIsPinUnlocked(true);
-      saveAdminUnlockSession(true);
-      setIsAuthModalOpen(false);
-      addToast(
-        'success',
-        'Mode Admin diaktifkan',
-        'Setiap perubahan akan langsung tersinkron real-time ke semua layar.'
-      );
-      return true;
-    }
-
-    addToast('error', 'Password salah', 'Akses admin ditolak. Periksa kembali password Anda.');
-    return false;
   };
 
   const handleLogoutAdmin = () => {
-    setIsPinUnlocked(false);
-    saveAdminUnlockSession(false);
+    setAdminPin('');
+    saveAdminPinSession('');
     setRoomFormState({ isOpen: false, mode: 'create-room', editingRoom: null });
     setConfirmState({ isOpen: false, action: null, room: null });
-    void signOut(auth);
     addToast('info', 'Keluar dari Mode Admin', 'Tampilan kembali ke mode baca publik.');
+  };
+
+  const handlePermissionErrorIfNeeded = (error: unknown) => {
+    const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    if (message.includes('permission')) {
+      setAdminPin('');
+      saveAdminPinSession('');
+      setRoomFormState({ isOpen: false, mode: 'create-room', editingRoom: null });
+      setConfirmState({ isOpen: false, action: null, room: null });
+      addToast(
+        'error',
+        'Sesi admin berakhir',
+        'Silakan masuk kembali dengan password admin yang benar.'
+      );
+      return true;
+    }
+    return false;
   };
 
   const handleOpenCreateRoom = () => {
@@ -284,7 +236,7 @@ export default function App() {
 
     try {
       if (roomFormState.mode === 'create-room') {
-        await createRoomRecord(payload);
+        await createRoomRecord(payload, adminPin);
         setActiveFloor(payload.floor);
         setRoomFormState({ isOpen: false, mode: 'create-room', editingRoom: null });
         addToast(
@@ -296,7 +248,7 @@ export default function App() {
       }
 
       if (roomFormState.mode === 'edit-patient' && roomFormState.editingRoom) {
-        await updateRoomRecord(roomFormState.editingRoom, payload);
+        await updateRoomRecord(roomFormState.editingRoom, payload, adminPin);
         setRoomFormState({ isOpen: false, mode: 'create-room', editingRoom: null });
         addToast(
           'success',
@@ -306,12 +258,14 @@ export default function App() {
             : 'Kamar diperbarui sebagai kamar kosong.'
         );
       }
-    } catch {
-      addToast(
-        'error',
-        'Gagal menyimpan perubahan',
-        'Periksa izin admin atau koneksi database Anda lalu coba lagi.'
-      );
+    } catch (error) {
+      if (!handlePermissionErrorIfNeeded(error)) {
+        addToast(
+          'error',
+          'Gagal menyimpan perubahan',
+          'Periksa koneksi database Anda lalu coba lagi.'
+        );
+      }
     } finally {
       setIsSaving(false);
     }
@@ -342,7 +296,7 @@ export default function App() {
 
     try {
       if (confirmState.action === 'empty') {
-        await emptyRoomRecord(targetRoom);
+        await emptyRoomRecord(targetRoom, adminPin);
         setConfirmState({ isOpen: false, action: null, room: null });
         addToast(
           'success',
@@ -353,7 +307,7 @@ export default function App() {
       }
 
       if (confirmState.action === 'delete') {
-        await deleteRoomRecord(targetRoom);
+        await deleteRoomRecord(targetRoom, adminPin);
         setConfirmState({ isOpen: false, action: null, room: null });
         addToast(
           'success',
@@ -361,12 +315,14 @@ export default function App() {
           `Dihapus dari daftar ${getFloorLabel(targetRoom.floor)}.`
         );
       }
-    } catch {
-      addToast(
-        'error',
-        'Gagal memproses tindakan',
-        'Perubahan belum tersimpan. Periksa koneksi Anda dan coba kembali.'
-      );
+    } catch (error) {
+      if (!handlePermissionErrorIfNeeded(error)) {
+        addToast(
+          'error',
+          'Gagal memproses tindakan',
+          'Perubahan belum tersimpan. Periksa koneksi Anda dan coba kembali.'
+        );
+      }
     } finally {
       setIsSaving(false);
     }
@@ -376,18 +332,20 @@ export default function App() {
     if (!isAdmin || rooms.length > 0 || isSeeding) return;
     setIsSeeding(true);
     try {
-      await seedInitialSampleRooms();
+      await seedInitialSampleRooms(adminPin);
       addToast(
         'success',
         'Contoh data berhasil dimuat',
         '8 kamar contoh telah disimpan ke database cloud dan terlihat real-time.'
       );
-    } catch {
-      addToast(
-        'error',
-        'Gagal memuat contoh data',
-        'Pastikan Anda masuk dengan akun Google Admin yang sah.'
-      );
+    } catch (error) {
+      if (!handlePermissionErrorIfNeeded(error)) {
+        addToast(
+          'error',
+          'Gagal memuat contoh data',
+          'Periksa koneksi database Anda lalu coba lagi.'
+        );
+      }
     } finally {
       setIsSeeding(false);
     }
@@ -440,10 +398,7 @@ export default function App() {
 
       <Header
         isAdmin={isAdmin}
-        onOpenAdminModal={() => {
-          setAuthError('');
-          setIsAuthModalOpen(true);
-        }}
+        onOpenAdminModal={() => setIsAuthModalOpen(true)}
         onLogoutAdmin={handleLogoutAdmin}
       />
 
@@ -733,13 +688,8 @@ export default function App() {
       {/* Modals & Toasts */}
       <AdminAuthModal
         isOpen={isAuthModalOpen}
-        user={user}
-        isAuthorizedAdmin={isAuthorizedAdmin}
-        isAuthBusy={isAuthBusy}
-        authError={authError}
+        isVerifying={isVerifyingPin}
         onClose={() => setIsAuthModalOpen(false)}
-        onGoogleSignIn={handleGoogleSignIn}
-        onGoogleSignOut={handleGoogleSignOut}
         onVerifyPassword={handleVerifyAdminPassword}
       />
 

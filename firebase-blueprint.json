@@ -79,6 +79,25 @@
         }
       },
       "required": ["email", "createdAt"]
+    },
+    "AdminGate": {
+      "title": "AdminGate",
+      "description": "Dokumen verifikasi PIN admin yang tidak dapat dibaca publik.",
+      "type": "object",
+      "properties": {
+        "pin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "PIN admin untuk diverifikasi terhadap hash SHA-256 di Firestore rules."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat verifikasi PIN."
+        }
+      },
+      "required": ["pin", "updatedAt"]
     }
   },
   "firestore": {
@@ -93,6 +112,10 @@
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Whitelist UID petugas admin tambahan dengan akses tulis."
+    },
+    "/_admin_gate/{gateId}": {
+      "schema": { "$ref": "#/entities/AdminGate" },
+      "description": "Gerbang verifikasi PIN admin (non-readable) untuk mutasi atomik."
     }
   }
 }

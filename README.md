@@ -4,7 +4,8 @@ Aplikasi web statis (React + Vite + Tailwind CSS) dengan sinkronisasi real-time 
 
 ## Akses Real-Time & Admin
 - **Pengunjung Publik (Read-Only)**: langsung melihat pembaruan real-time tanpa login.
-- **Mode Admin**: klik tombol **Mode Admin** di sudut kanan atas → masuk dengan akun Google admin terdaftar (`Novieahdiyat@gmail.com`) → masukkan password admin (`050126`).
+- **Mode Admin**: klik tombol **Mode Admin** di sudut kanan atas lalu masukkan password `050126`.
+- Password diverifikasi langsung di server melalui hash SHA-256 pada aturan keamanan `firestore.rules`.
 - Jika database masih kosong, admin dapat mengklik **Muat Contoh Data Awal (8 Kamar)** atau langsung menambah kamar baru.
 
 ## Cara Publikasi (Tanpa Google Cloud Run)
@@ -17,7 +18,6 @@ Karena aplikasi ini berjalan di sisi browser dan langsung terhubung ke Firebase 
    - **Vercel** (`vercel.json` sudah siap)
    - **Netlify** (`netlify.toml` & `public/_redirects` sudah siap)
    - **Cloudflare Pages** (`public/_redirects` sudah siap)
-3. **Penting untuk Login Google Admin**: setelah mendapatkan domain baru (mis. `siparap.vercel.app`), tambahkan domain tersebut di **Firebase Console → Authentication → Settings → Authorized domains**.
 
 ### 2. Deploy Manual dari Komputer
 ```bash

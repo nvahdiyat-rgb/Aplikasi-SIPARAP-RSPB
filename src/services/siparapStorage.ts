@@ -1,21 +1,15 @@
-import type { User } from 'firebase/auth';
 import {
   collection,
   doc,
-  getDoc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   writeBatch,
 } from 'firebase/firestore';
-import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  db,
-  handleFirestoreError,
-  OperationType,
-} from '../lib/firebase';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   FloorDefinition,
   FloorKey,
@@ -52,6 +46,7 @@ export const VALIDATION_LIMITS = {
   patientNameMax: 120,
   addressMax: 300,
   doctorNameMax: 120,
+  pinMax: 32,
 } as const;
 
 export const EMPTY_FLOOR_TIMESTAMPS: FloorUpdatedMap = {
@@ -61,7 +56,7 @@ export const EMPTY_FLOOR_TIMESTAMPS: FloorUpdatedMap = {
   nifas: '',
 };
 
-const ADMIN_UNLOCK_KEY = 'siparap_admin_unlocked_v2';
+const ADMIN_PIN_SESSION_KEY = 'siparap_admin_pin_v3';
 
 export interface RoomWritePayload {
   floor: FloorKey;
@@ -196,28 +191,49 @@ export function subscribeToFloors(
   );
 }
 
-export async function checkIsAdminUser(user: User | null): Promise<boolean> {
-  if (!user || !user.emailVerified) return false;
-  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
-    return true;
-  }
+/**
+ * Verifies the admin password directly against the non-readable
+ * /_admin_gate/current document's SHA-256 Firestore security rule.
+ * No plaintext password is stored in frontend code.
+ */
+export async function verifyAdminPin(pin: string): Promise<boolean> {
+  const trimmed = pin.trim().slice(0, VALIDATION_LIMITS.pinMax);
+  if (!trimmed) return false;
 
-  const path = `admins/${user.uid}`;
   try {
-    const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    await setDoc(doc(db, '_admin_gate', 'current'), {
+      pin: trimmed,
+      updatedAt: serverTimestamp(),
+    });
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code: unknown }).code).toLowerCase()
+        : '';
+
+    if (code.includes('permission-denied') || message.includes('permission')) {
+      return false;
+    }
+    throw error;
   }
 }
 
-export async function createRoomRecord(payload: RoomWritePayload): Promise<RoomRecord> {
+export async function createRoomRecord(
+  payload: RoomWritePayload,
+  adminPin: string
+): Promise<RoomRecord> {
   const clean = sanitizeRoomPayload(payload);
   const roomId = generateRoomId(clean.floor);
   const path = `rooms/${roomId}`;
 
   try {
     const batch = writeBatch(db);
+    batch.set(doc(db, '_admin_gate', 'current'), {
+      pin: adminPin,
+      updatedAt: serverTimestamp(),
+    });
     batch.set(doc(db, 'rooms', roomId), {
       ...clean,
       updatedAt: serverTimestamp(),
@@ -240,13 +256,18 @@ export async function createRoomRecord(payload: RoomWritePayload): Promise<RoomR
 
 export async function updateRoomRecord(
   existingRoom: RoomRecord,
-  payload: RoomWritePayload
+  payload: RoomWritePayload,
+  adminPin: string
 ): Promise<void> {
   const clean = sanitizeRoomPayload({ ...payload, floor: existingRoom.floor });
   const path = `rooms/${existingRoom.id}`;
 
   try {
     const batch = writeBatch(db);
+    batch.set(doc(db, '_admin_gate', 'current'), {
+      pin: adminPin,
+      updatedAt: serverTimestamp(),
+    });
     batch.update(doc(db, 'rooms', existingRoom.id), {
       roomNumber: clean.roomNumber,
       patientName: clean.patientName,
@@ -264,11 +285,15 @@ export async function updateRoomRecord(
   }
 }
 
-export async function emptyRoomRecord(room: RoomRecord): Promise<void> {
+export async function emptyRoomRecord(room: RoomRecord, adminPin: string): Promise<void> {
   const path = `rooms/${room.id}`;
 
   try {
     const batch = writeBatch(db);
+    batch.set(doc(db, '_admin_gate', 'current'), {
+      pin: adminPin,
+      updatedAt: serverTimestamp(),
+    });
     batch.update(doc(db, 'rooms', room.id), {
       patientName: '',
       address: '',
@@ -285,11 +310,15 @@ export async function emptyRoomRecord(room: RoomRecord): Promise<void> {
   }
 }
 
-export async function deleteRoomRecord(room: RoomRecord): Promise<void> {
+export async function deleteRoomRecord(room: RoomRecord, adminPin: string): Promise<void> {
   const path = `rooms/${room.id}`;
 
   try {
     const batch = writeBatch(db);
+    batch.set(doc(db, '_admin_gate', 'current'), {
+      pin: adminPin,
+      updatedAt: serverTimestamp(),
+    });
     batch.delete(doc(db, 'rooms', room.id));
     batch.set(doc(db, 'floors', room.floor), {
       label: getFloorLabel(room.floor),
@@ -305,7 +334,7 @@ export async function deleteRoomRecord(room: RoomRecord): Promise<void> {
  * Explicitly triggered by an authorized Admin only when the database is empty.
  * Seeds 8 sample rooms (2 per floor) + 4 floor timestamps in one atomic batch.
  */
-export async function seedInitialSampleRooms(): Promise<void> {
+export async function seedInitialSampleRooms(adminPin: string): Promise<void> {
   const sampleRooms: Array<{ id: string } & RoomWritePayload> = [
     {
       id: 'l1-101',
@@ -375,6 +404,10 @@ export async function seedInitialSampleRooms(): Promise<void> {
 
   try {
     const batch = writeBatch(db);
+    batch.set(doc(db, '_admin_gate', 'current'), {
+      pin: adminPin,
+      updatedAt: serverTimestamp(),
+    });
     for (const floor of FLOORS) {
       batch.set(doc(db, 'floors', floor.key), {
         label: floor.label,
@@ -397,20 +430,20 @@ export async function seedInitialSampleRooms(): Promise<void> {
   }
 }
 
-export function loadAdminUnlockSession(): boolean {
+export function loadAdminPinSession(): string {
   try {
-    return sessionStorage.getItem(ADMIN_UNLOCK_KEY) === 'true';
+    return sessionStorage.getItem(ADMIN_PIN_SESSION_KEY) ?? '';
   } catch {
-    return false;
+    return '';
   }
 }
 
-export function saveAdminUnlockSession(unlocked: boolean): void {
+export function saveAdminPinSession(pin: string): void {
   try {
-    if (unlocked) {
-      sessionStorage.setItem(ADMIN_UNLOCK_KEY, 'true');
+    if (pin) {
+      sessionStorage.setItem(ADMIN_PIN_SESSION_KEY, pin);
     } else {
-      sessionStorage.removeItem(ADMIN_UNLOCK_KEY);
+      sessionStorage.removeItem(ADMIN_PIN_SESSION_KEY);
     }
   } catch {
     // Ignore storage restriction

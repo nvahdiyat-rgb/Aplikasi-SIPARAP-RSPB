@@ -2,6 +2,7 @@ import { Building, Clock } from 'lucide-react';
 import { FLOORS, isRoomOccupied } from '../services/siparapStorage';
 import { FloorKey, FloorUpdatedMap, RoomRecord } from '../types/siparap';
 import { formatWitaTimestamp } from '../utils/dateWita';
+import { getOccupancyBarColor, getOccupancyPercent } from '../utils/occupancy';
 
 interface FloorTabsProps {
   activeFloor: FloorKey;
@@ -49,19 +50,6 @@ const FLOOR_GRADIENTS: Record<
   },
 };
 
-function getOccupancyBarColor(pct: number, isSelected: boolean): string {
-  if (pct < 50) {
-    return isSelected ? 'bg-purple-400' : 'bg-purple-600';
-  }
-  if (pct <= 80) {
-    return isSelected ? 'bg-blue-400' : 'bg-blue-600';
-  }
-  if (pct <= 90) {
-    return isSelected ? 'bg-yellow-300' : 'bg-yellow-500';
-  }
-  return isSelected ? 'bg-red-400' : 'bg-red-600';
-}
-
 export function FloorTabs({
   activeFloor,
   onSelectFloor,
@@ -86,7 +74,7 @@ export function FloorTabs({
           const floorRooms = rooms.filter((r) => r.floor === floor.key);
           const occupied = floorRooms.filter(isRoomOccupied).length;
           const total = floorRooms.length;
-          const pct = total > 0 ? Math.round((occupied / total) * 100) : 0;
+          const pct = getOccupancyPercent(occupied, total);
           const isSelected = activeFloor === floor.key;
           const theme = FLOOR_GRADIENTS[floor.key];
 

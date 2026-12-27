@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  BedDouble,
   Database,
   LayoutGrid,
+  Maximize2,
+  Minimize2,
+  Monitor,
   Plus,
   Search,
   TableProperties,
@@ -12,6 +16,7 @@ import { AdminAuthModal } from './components/AdminAuthModal';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FloorTabs } from './components/FloorTabs';
 import { Header } from './components/Header';
+import { PublicDashboard } from './components/PublicDashboard';
 import { RoomCard } from './components/RoomCard';
 import { RoomFormModal, RoomFormPayload } from './components/RoomFormModal';
 import { RoomTable } from './components/RoomTable';
@@ -48,6 +53,9 @@ export default function App() {
   );
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [dataError, setDataError] = useState('');
+
+  const [activePage, setActivePage] = useState<'rooms' | 'dashboard'>('rooms');
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [activeFloor, setActiveFloor] = useState<FloorKey>('lantai-1');
   const [searchQuery, setSearchQuery] = useState('');
@@ -100,6 +108,27 @@ export default function App() {
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  // Track fullscreen changes for public display monitor mode
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      addToast('info', 'Layar penuh tidak tersedia', 'Gunakan tombol F11 pada browser Anda.');
+    }
+  };
 
   // Validate Firestore connectivity once on boot
   useEffect(() => {
@@ -403,13 +432,60 @@ export default function App() {
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {/* Floor Navigation & Last Updated Info */}
-        <FloorTabs
-          activeFloor={activeFloor}
-          onSelectFloor={setActiveFloor}
-          rooms={rooms}
-          floorLastUpdated={floorLastUpdated}
-        />
+        {/* Primary View Menu: Data Kamar vs. Dashboard Publik */}
+        <nav
+          aria-label="Menu Tampilan SIPARAP"
+          className="flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="inline-flex items-center gap-1 rounded-xl border border-white/80 bg-white/85 p-1 shadow-[0_4px_20px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/5 backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => setActivePage('rooms')}
+              aria-current={activePage === 'rooms' ? 'page' : undefined}
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'rooms'
+                  ? 'bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <BedDouble className="h-4 w-4" aria-hidden="true" />
+              Data Kamar
+            </button>
+            <button
+              type="button"
+              onClick={() => setActivePage('dashboard')}
+              aria-current={activePage === 'dashboard' ? 'page' : undefined}
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activePage === 'dashboard'
+                  ? 'bg-gradient-to-r from-emerald-800 via-teal-700 to-sky-700 text-white shadow-xs'
+                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Monitor className="h-4 w-4" aria-hidden="true" />
+              Dashboard Publik
+            </button>
+          </div>
+
+          {activePage === 'dashboard' && (
+            <button
+              type="button"
+              onClick={() => void handleToggleFullscreen()}
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/80 bg-white/85 px-4 py-2 text-sm font-semibold text-slate-800 shadow-[0_4px_20px_rgba(15,23,42,0.06)] ring-1 ring-slate-900/5 backdrop-blur-md transition-colors hover:bg-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  Keluar Layar Penuh
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  Layar Penuh
+                </>
+              )}
+            </button>
+          )}
+        </nav>
 
         {/* Connection Error Banner */}
         {dataError && (
@@ -421,6 +497,26 @@ export default function App() {
             <p>{dataError}</p>
           </div>
         )}
+
+        {activePage === 'dashboard' ? (
+          <PublicDashboard
+            rooms={rooms}
+            floorLastUpdated={floorLastUpdated}
+            isLoading={isLoadingData}
+            onSelectFloorDetail={(floor) => {
+              setActiveFloor(floor);
+              setActivePage('rooms');
+            }}
+          />
+        ) : (
+          <>
+        {/* Floor Navigation & Last Updated Info */}
+        <FloorTabs
+          activeFloor={activeFloor}
+          onSelectFloor={setActiveFloor}
+          rooms={rooms}
+          floorLastUpdated={floorLastUpdated}
+        />
 
         {/* Search, Filter & Admin Add Room Toolbar */}
         <section
@@ -643,6 +739,8 @@ export default function App() {
             />
           )}
         </section>
+          </>
+        )}
       </main>
 
       <footer className="border-t border-white/60 bg-white/75 py-3 backdrop-blur-md">

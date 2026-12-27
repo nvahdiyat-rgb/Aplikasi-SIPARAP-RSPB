@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { FLOORS } from '../services/siparapStorage';
+import { FLOORS, VALIDATION_LIMITS } from '../services/siparapStorage';
 import { FloorKey, RoomRecord } from '../types/siparap';
 
 export interface RoomFormPayload {
@@ -17,8 +17,9 @@ interface RoomFormModalProps {
   defaultFloor: FloorKey;
   editingRoom: RoomRecord | null;
   existingRooms: RoomRecord[];
+  isSaving: boolean;
   onClose: () => void;
-  onSubmit: (payload: RoomFormPayload) => void;
+  onSubmit: (payload: RoomFormPayload) => Promise<void>;
 }
 
 export function RoomFormModal({
@@ -27,6 +28,7 @@ export function RoomFormModal({
   defaultFloor,
   editingRoom,
   existingRooms,
+  isSaving,
   onClose,
   onSubmit,
 }: RoomFormModalProps) {
@@ -65,16 +67,18 @@ export function RoomFormModal({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isSaving) onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isSaving, onClose]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
+
     const cleanRoomNumber = roomNumber.trim();
     const cleanPatient = patientName.trim();
     const cleanAddress = address.trim();
@@ -82,6 +86,12 @@ export function RoomFormModal({
 
     if (!cleanRoomNumber) {
       setError('Nomor kamar wajib diisi.');
+      roomInputRef.current?.focus();
+      return;
+    }
+
+    if (cleanRoomNumber.length > VALIDATION_LIMITS.roomNumberMax) {
+      setError(`Nomor kamar maksimal ${VALIDATION_LIMITS.roomNumberMax} karakter.`);
       roomInputRef.current?.focus();
       return;
     }
@@ -105,7 +115,23 @@ export function RoomFormModal({
       return;
     }
 
-    onSubmit({
+    if (cleanPatient.length > VALIDATION_LIMITS.patientNameMax) {
+      setError(`Nama pasien maksimal ${VALIDATION_LIMITS.patientNameMax} karakter.`);
+      patientInputRef.current?.focus();
+      return;
+    }
+
+    if (cleanAddress.length > VALIDATION_LIMITS.addressMax) {
+      setError(`Alamat pasien maksimal ${VALIDATION_LIMITS.addressMax} karakter.`);
+      return;
+    }
+
+    if (cleanDoctor.length > VALIDATION_LIMITS.doctorNameMax) {
+      setError(`Nama dokter maksimal ${VALIDATION_LIMITS.doctorNameMax} karakter.`);
+      return;
+    }
+
+    await onSubmit({
       floor,
       roomNumber: cleanRoomNumber,
       patientName: cleanPatient,
@@ -121,8 +147,8 @@ export function RoomFormModal({
 
   const subtitle =
     mode === 'create-room'
-      ? 'Tambahkan kamar baru ke lantai atau ruangan rawat inap.'
-      : 'Perbarui informasi pasien dan dokter yang merawat.';
+      ? 'Kamar baru akan langsung tampil real-time di semua layar.'
+      : 'Perubahan akan langsung tersinkron ke semua pengunjung.';
 
   return (
     <div
@@ -131,7 +157,7 @@ export function RoomFormModal({
       aria-modal="true"
       aria-labelledby="room-form-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !isSaving) onClose();
       }}
     >
       <div className="animate-modal-enter w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-xl max-h-[92vh] overflow-y-auto">
@@ -144,15 +170,16 @@ export function RoomFormModal({
           </div>
           <button
             type="button"
+            disabled={isSaving}
             onClick={onClose}
             aria-label="Tutup form kamar"
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label
@@ -164,7 +191,7 @@ export function RoomFormModal({
               <select
                 id="room-floor-select"
                 value={floor}
-                disabled={mode === 'edit-patient'}
+                disabled={mode === 'edit-patient' || isSaving}
                 onChange={(e) => {
                   setFloor(e.target.value as FloorKey);
                   if (error) setError('');
@@ -190,13 +217,15 @@ export function RoomFormModal({
                 ref={roomInputRef}
                 id="room-number-input"
                 type="text"
+                maxLength={VALIDATION_LIMITS.roomNumberMax}
+                disabled={isSaving}
                 value={roomNumber}
                 onChange={(e) => {
                   setRoomNumber(e.target.value);
                   if (error) setError('');
                 }}
                 placeholder="Contoh: 105 atau Nifas 04"
-                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm text-slate-900 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20 disabled:bg-slate-100"
               />
             </div>
           </div>
@@ -223,13 +252,15 @@ export function RoomFormModal({
                   ref={patientInputRef}
                   id="patient-name-input"
                   type="text"
+                  maxLength={VALIDATION_LIMITS.patientNameMax}
+                  disabled={isSaving}
                   value={patientName}
                   onChange={(e) => {
                     setPatientName(e.target.value);
                     if (error) setError('');
                   }}
                   placeholder="Nama lengkap pasien"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20 disabled:bg-slate-100"
                 />
               </div>
 
@@ -243,13 +274,15 @@ export function RoomFormModal({
                 <textarea
                   id="patient-address-input"
                   rows={2}
+                  maxLength={VALIDATION_LIMITS.addressMax}
+                  disabled={isSaving}
                   value={address}
                   onChange={(e) => {
                     setAddress(e.target.value);
                     if (error) setError('');
                   }}
                   placeholder="Alamat lengkap pasien"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20 disabled:bg-slate-100"
                 />
               </div>
 
@@ -263,13 +296,15 @@ export function RoomFormModal({
                 <input
                   id="doctor-name-input"
                   type="text"
+                  maxLength={VALIDATION_LIMITS.doctorNameMax}
+                  disabled={isSaving}
                   value={doctorName}
                   onChange={(e) => {
                     setDoctorName(e.target.value);
                     if (error) setError('');
                   }}
                   placeholder="Contoh: dr. Hendra Wijaya, Sp.PD"
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20 disabled:bg-slate-100"
                 />
               </div>
             </div>
@@ -284,16 +319,22 @@ export function RoomFormModal({
           <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
             <button
               type="button"
+              disabled={isSaving}
               onClick={onClose}
-              className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+              className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="min-h-[40px] rounded-lg bg-teal-700 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 cursor-pointer"
+              disabled={isSaving}
+              className="min-h-[40px] rounded-lg bg-gradient-to-r from-teal-700 to-sky-700 px-5 py-2 text-sm font-semibold text-white transition-all hover:from-teal-800 hover:to-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-60 cursor-pointer"
             >
-              {mode === 'create-room' ? 'Simpan Kamar Baru' : 'Simpan Perubahan'}
+              {isSaving
+                ? 'Menyimpan...'
+                : mode === 'create-room'
+                  ? 'Simpan Kamar Baru'
+                  : 'Simpan Perubahan'}
             </button>
           </div>
         </form>

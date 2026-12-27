@@ -1,0 +1,153 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFloorKey(floorKey) {
+      return floorKey in ['lantai-1', 'lantai-2', 'lantai-3', 'nifas'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'novieahdiyat@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidRoom(data) {
+      return data.keys().hasAll(['floor', 'roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
+        && data.keys().hasOnly(['floor', 'roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
+        && data.floor is string
+        && isValidFloorKey(data.floor)
+        && data.roomNumber is string
+        && data.roomNumber.size() >= 1
+        && data.roomNumber.size() <= 30
+        && data.patientName is string
+        && data.patientName.size() <= 120
+        && data.address is string
+        && data.address.size() <= 300
+        && data.doctorName is string
+        && data.doctorName.size() <= 120
+        && (data.patientName.size() > 0 || (data.address.size() == 0 && data.doctorName.size() == 0))
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFloorMeta(data) {
+      return data.keys().hasAll(['label', 'updatedAt'])
+        && data.keys().hasOnly(['label', 'updatedAt'])
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 40
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // --- Collection: rooms ---
+    // Public display board: visitors read rooms in real time without login.
+    // All mutations require a verified admin and atomic floor timestamp update.
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && isAdmin()
+        && getAfter(/databases/$(database)/documents/floors/$(incoming().floor)).data.updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(roomId)
+        && isValidRoom(incoming())
+        && isAdmin()
+        && incoming().floor == existing().floor
+        && incoming().diff(existing()).affectedKeys().hasOnly(['roomNumber', 'patientName', 'address', 'doctorName', 'updatedAt'])
+        && getAfter(/databases/$(database)/documents/floors/$(incoming().floor)).data.updatedAt == request.time;
+
+      allow delete: if isSignedIn()
+        && isValidId(roomId)
+        && isAdmin()
+        && getAfter(/databases/$(database)/documents/floors/$(existing().floor)).data.updatedAt == request.time;
+    }
+
+    // --- Collection: floors ---
+    // Tracks the server-verified last-updated timestamp for each inpatient floor.
+    match /floors/{floorKey} {
+      allow get: if isValidFloorKey(floorKey);
+      allow list: if true;
+
+      allow create: if isSignedIn()
+        && isValidFloorKey(floorKey)
+        && isValidFloorMeta(incoming())
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidFloorKey(floorKey)
+        && isValidFloorMeta(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- Collection: admins ---
+    // Optional delegated admin UIDs; managed exclusively by the bootstrapped admin.
+    match /admins/{uid} {
+      allow get: if isVerifiedUser()
+        && isValidId(uid)
+        && (request.auth.uid == uid || isBootstrappedAdmin());
+
+      allow list: if isBootstrappedAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminUser(incoming())
+        && isBootstrappedAdmin();
+
+      allow update: if false;
+
+      allow delete: if isSignedIn()
+        && isValidId(uid)
+        && isBootstrappedAdmin();
+    }
+  }
+}

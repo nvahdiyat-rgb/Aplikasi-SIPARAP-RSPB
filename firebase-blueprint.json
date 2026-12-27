@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Data kamar rawat inap beserta informasi pasien yang sedang dirawat.",
+      "type": "object",
+      "properties": {
+        "floor": {
+          "type": "string",
+          "enum": ["lantai-1", "lantai-2", "lantai-3", "nifas"],
+          "description": "Kategori lantai atau ruangan rawat inap."
+        },
+        "roomNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "description": "Nomor atau nama kamar."
+        },
+        "patientName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Nama lengkap pasien; string kosong jika kamar tersedia."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Alamat pasien."
+        },
+        "doctorName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Dokter penanggung jawab yang merawat pasien."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server terakhir kali data kamar diperbarui."
+        }
+      },
+      "required": ["floor", "roomNumber", "patientName", "address", "doctorName", "updatedAt"]
+    },
+    "FloorMeta": {
+      "title": "FloorMeta",
+      "description": "Metadata waktu pembaruan terakhir untuk setiap lantai atau ruangan.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Nama tampilan lantai atau ruangan."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server terakhir kali lantai diperbarui."
+        }
+      },
+      "required": ["label", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Daftar UID admin tambahan yang memiliki izin kelola kamar dan pasien.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Email terverifikasi milik admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp server saat hak admin diberikan."
+        }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Daftar kamar rawat inap dan data pasien untuk pemantauan publik real-time."
+    },
+    "/floors/{floorKey}": {
+      "schema": { "$ref": "#/entities/FloorMeta" },
+      "description": "Catatan waktu pembaruan terakhir per kategori lantai (lantai-1, lantai-2, lantai-3, nifas)."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Whitelist UID petugas admin tambahan dengan akses tulis."
+    }
+  }
+}

@@ -1,4 +1,27 @@
-import { FloorDefinition, FloorKey, RoomRecord, SiparapStoreState } from '../types/siparap';
+import type { User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  Timestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  db,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import {
+  FloorDefinition,
+  FloorKey,
+  FloorUpdatedMap,
+  RoomRecord,
+} from '../types/siparap';
 
 export const FLOORS: FloorDefinition[] = [
   {
@@ -23,162 +46,73 @@ export const FLOORS: FloorDefinition[] = [
   },
 ];
 
-const STORAGE_KEY = 'siparap_inpatient_store_v1';
-const ADMIN_SESSION_KEY = 'siparap_admin_session_v1';
+// Matches firebase-blueprint.json & firestore.rules verbatim.
+export const VALIDATION_LIMITS = {
+  roomNumberMax: 30,
+  patientNameMax: 120,
+  addressMax: 300,
+  doctorNameMax: 120,
+} as const;
 
-/**
- * Optional endpoint for future REST backend / Google Apps Script (Google Sheets) sync.
- * When integrated, set VITE_SIPARAP_API_URL in environment variables.
- */
-export const BACKEND_SYNC_ENDPOINT = import.meta.env.VITE_SIPARAP_API_URL || '';
+export const EMPTY_FLOOR_TIMESTAMPS: FloorUpdatedMap = {
+  'lantai-1': '',
+  'lantai-2': '',
+  'lantai-3': '',
+  nifas: '',
+};
 
-function createInitialData(): SiparapStoreState {
-  const now = new Date();
-  const minsAgo = (minutes: number) =>
-    new Date(now.getTime() - minutes * 60_000).toISOString();
+const ADMIN_UNLOCK_KEY = 'siparap_admin_unlocked_v2';
 
-  const rooms: RoomRecord[] = [
-    // Lantai 1
-    {
-      id: 'l1-101',
-      floor: 'lantai-1',
-      roomNumber: '101',
-      patientName: 'Ahmad Fauzan',
-      address: 'Jl. Pangeran Antasari No. 14, Banjarmasin',
-      doctorName: 'dr. Hendra Wijaya, Sp.PD',
-      updatedAt: minsAgo(25),
-    },
-    {
-      id: 'l1-102',
-      floor: 'lantai-1',
-      roomNumber: '102',
-      patientName: 'Siti Aminah',
-      address: 'Jl. Sultan Adam Komp. Mandiri No. 8',
-      doctorName: 'dr. Ratna Kusuma, Sp.A',
-      updatedAt: minsAgo(48),
-    },
-    {
-      id: 'l1-103',
-      floor: 'lantai-1',
-      roomNumber: '103',
-      patientName: '',
-      address: '',
-      doctorName: '',
-      updatedAt: minsAgo(110),
-    },
-    {
-      id: 'l1-104',
-      floor: 'lantai-1',
-      roomNumber: '104',
-      patientName: 'Muhammad Rizky Pratama',
-      address: 'Jl. A. Yani Km. 6,5 Kertak Hanyar',
-      doctorName: 'dr. Budi Santoso, Sp.B',
-      updatedAt: minsAgo(15),
-    },
-    // Lantai 2
-    {
-      id: 'l2-201',
-      floor: 'lantai-2',
-      roomNumber: '201',
-      patientName: 'Hj. Norhayati',
-      address: 'Jl. Veteran Gang Kenanga No. 21',
-      doctorName: 'dr. Hendra Wijaya, Sp.PD',
-      updatedAt: minsAgo(32),
-    },
-    {
-      id: 'l2-202',
-      floor: 'lantai-2',
-      roomNumber: '202',
-      patientName: '',
-      address: '',
-      doctorName: '',
-      updatedAt: minsAgo(90),
-    },
-    {
-      id: 'l2-203',
-      floor: 'lantai-2',
-      roomNumber: '203',
-      patientName: 'Darmawan Saputra',
-      address: 'Jl. Brigjen H. Hasan Basri Kayu Tangi',
-      doctorName: 'dr. Arif Rahman, Sp.JP',
-      updatedAt: minsAgo(18),
-    },
-    {
-      id: 'l2-204',
-      floor: 'lantai-2',
-      roomNumber: '204',
-      patientName: 'Mardiana Lestari',
-      address: 'Jl. Pramuka Komp. Melati Indah No. 3',
-      doctorName: 'dr. Budi Santoso, Sp.B',
-      updatedAt: minsAgo(64),
-    },
-    // Lantai 3
-    {
-      id: 'l3-301',
-      floor: 'lantai-3',
-      roomNumber: '301',
-      patientName: 'H. Syamsuddin Noor',
-      address: 'Jl. Lambung Mangkurat No. 42',
-      doctorName: 'dr. Arif Rahman, Sp.JP',
-      updatedAt: minsAgo(12),
-    },
-    {
-      id: 'l3-302',
-      floor: 'lantai-3',
-      roomNumber: '302',
-      patientName: 'Clarissa Putri Anggraini',
-      address: 'Jl. Gatot Subroto Timur No. 19',
-      doctorName: 'dr. Maya Puspita, Sp.S',
-      updatedAt: minsAgo(40),
-    },
-    {
-      id: 'l3-303',
-      floor: 'lantai-3',
-      roomNumber: '303',
-      patientName: '',
-      address: '',
-      doctorName: '',
-      updatedAt: minsAgo(135),
-    },
-    // Nifas
-    {
-      id: 'nf-01',
-      floor: 'nifas',
-      roomNumber: 'Nifas 01',
-      patientName: 'Nurul Hidayah',
-      address: 'Jl. Banua Anyar RT 04 No. 11',
-      doctorName: 'dr. Dewi Kartika, Sp.OG',
-      updatedAt: minsAgo(20),
-    },
-    {
-      id: 'nf-02',
-      floor: 'nifas',
-      roomNumber: 'Nifas 02',
-      patientName: 'Rina Marlina',
-      address: 'Jl. Sungai Andai Blok C No. 7',
-      doctorName: 'dr. Dewi Kartika, Sp.OG',
-      updatedAt: minsAgo(55),
-    },
-    {
-      id: 'nf-03',
-      floor: 'nifas',
-      roomNumber: 'Nifas 03',
-      patientName: '',
-      address: '',
-      doctorName: '',
-      updatedAt: minsAgo(80),
-    },
-  ];
+export interface RoomWritePayload {
+  floor: FloorKey;
+  roomNumber: string;
+  patientName: string;
+  address: string;
+  doctorName: string;
+}
 
+function isFloorKey(value: unknown): value is FloorKey {
+  return (
+    value === 'lantai-1' ||
+    value === 'lantai-2' ||
+    value === 'lantai-3' ||
+    value === 'nifas'
+  );
+}
+
+function timestampToIso(value: unknown): string {
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
+  if (typeof value === 'string') {
+    return value;
+  }
+  return '';
+}
+
+function sanitizeRoomPayload(payload: RoomWritePayload): {
+  floor: FloorKey;
+  roomNumber: string;
+  patientName: string;
+  address: string;
+  doctorName: string;
+} {
+  const cleanPatient = payload.patientName.trim().slice(0, VALIDATION_LIMITS.patientNameMax);
+  const cleanRoomNumber = payload.roomNumber.trim().slice(0, VALIDATION_LIMITS.roomNumberMax);
   return {
-    rooms,
-    floorLastUpdated: {
-      'lantai-1': minsAgo(15),
-      'lantai-2': minsAgo(18),
-      'lantai-3': minsAgo(12),
-      nifas: minsAgo(20),
-    },
+    floor: payload.floor,
+    roomNumber: cleanRoomNumber,
+    patientName: cleanPatient,
+    address: cleanPatient ? payload.address.trim().slice(0, VALIDATION_LIMITS.addressMax) : '',
+    doctorName: cleanPatient
+      ? payload.doctorName.trim().slice(0, VALIDATION_LIMITS.doctorNameMax)
+      : '',
   };
+}
+
+function generateRoomId(floor: FloorKey): string {
+  const randomPart = Math.random().toString(36).slice(2, 8);
+  return `${floor}-${Date.now().toString(36)}-${randomPart}`;
 }
 
 export function sortRoomsByNumber(rooms: RoomRecord[]): RoomRecord[] {
@@ -191,66 +125,294 @@ export function isRoomOccupied(room: RoomRecord): boolean {
   return room.patientName.trim().length > 0;
 }
 
-export function loadSiparapState(): SiparapStoreState {
+export function getFloorLabel(floorKey: FloorKey): string {
+  return FLOORS.find((f) => f.key === floorKey)?.label ?? floorKey;
+}
+
+export function subscribeToRooms(
+  onData: (rooms: RoomRecord[]) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const roomsPath = 'rooms';
+  const roomsQuery = query(collection(db, roomsPath), limit(200));
+
+  return onSnapshot(
+    roomsQuery,
+    (snapshot) => {
+      const nextRooms: RoomRecord[] = [];
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (!isFloorKey(data.floor)) return;
+        nextRooms.push({
+          id: docSnap.id,
+          floor: data.floor,
+          roomNumber: typeof data.roomNumber === 'string' ? data.roomNumber : '',
+          patientName: typeof data.patientName === 'string' ? data.patientName : '',
+          address: typeof data.address === 'string' ? data.address : '',
+          doctorName: typeof data.doctorName === 'string' ? data.doctorName : '',
+          updatedAt: timestampToIso(data.updatedAt),
+        });
+      });
+      onData(sortRoomsByNumber(nextRooms));
+    },
+    (error) => {
+      onError(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, roomsPath);
+      } catch {
+        // Error already logged with structured JSON context
+      }
+    }
+  );
+}
+
+export function subscribeToFloors(
+  onData: (floorMap: FloorUpdatedMap) => void,
+  onError: (err: unknown) => void
+): () => void {
+  const floorsPath = 'floors';
+  const floorsQuery = query(collection(db, floorsPath), limit(10));
+
+  return onSnapshot(
+    floorsQuery,
+    (snapshot) => {
+      const nextMap: FloorUpdatedMap = { ...EMPTY_FLOOR_TIMESTAMPS };
+      snapshot.forEach((docSnap) => {
+        if (isFloorKey(docSnap.id)) {
+          const data = docSnap.data();
+          nextMap[docSnap.id] = timestampToIso(data.updatedAt);
+        }
+      });
+      onData(nextMap);
+    },
+    (error) => {
+      onError(error);
+      try {
+        handleFirestoreError(error, OperationType.LIST, floorsPath);
+      } catch {
+        // Error already logged with structured JSON context
+      }
+    }
+  );
+}
+
+export async function checkIsAdminUser(user: User | null): Promise<boolean> {
+  if (!user || !user.emailVerified) return false;
+  if (user.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL) {
+    return true;
+  }
+
+  const path = `admins/${user.uid}`;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      const initial = createInitialData();
-      saveSiparapState(initial);
-      return initial;
-    }
-    const parsed = JSON.parse(raw) as Partial<SiparapStoreState>;
-    if (!parsed || !Array.isArray(parsed.rooms) || !parsed.floorLastUpdated) {
-      const fallback = createInitialData();
-      saveSiparapState(fallback);
-      return fallback;
-    }
-    return {
-      rooms: sortRoomsByNumber(parsed.rooms),
-      floorLastUpdated: parsed.floorLastUpdated,
-    };
-  } catch {
-    return createInitialData();
+    const snap = await getDoc(doc(db, 'admins', user.uid));
+    return snap.exists();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
-export function saveSiparapState(state: SiparapStoreState): void {
+export async function createRoomRecord(payload: RoomWritePayload): Promise<RoomRecord> {
+  const clean = sanitizeRoomPayload(payload);
+  const roomId = generateRoomId(clean.floor);
+  const path = `rooms/${roomId}`;
+
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Storage quota or private browsing safeguard
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'rooms', roomId), {
+      ...clean,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'floors', clean.floor), {
+      label: getFloorLabel(clean.floor),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    return {
+      id: roomId,
+      ...clean,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateRoomRecord(
+  existingRoom: RoomRecord,
+  payload: RoomWritePayload
+): Promise<void> {
+  const clean = sanitizeRoomPayload({ ...payload, floor: existingRoom.floor });
+  const path = `rooms/${existingRoom.id}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'rooms', existingRoom.id), {
+      roomNumber: clean.roomNumber,
+      patientName: clean.patientName,
+      address: clean.address,
+      doctorName: clean.doctorName,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'floors', existingRoom.floor), {
+      label: getFloorLabel(existingRoom.floor),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function emptyRoomRecord(room: RoomRecord): Promise<void> {
+  const path = `rooms/${room.id}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'rooms', room.id), {
+      patientName: '',
+      address: '',
+      doctorName: '',
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'floors', room.floor), {
+      label: getFloorLabel(room.floor),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteRoomRecord(room: RoomRecord): Promise<void> {
+  const path = `rooms/${room.id}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'rooms', room.id));
+    batch.set(doc(db, 'floors', room.floor), {
+      label: getFloorLabel(room.floor),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
 /**
- * Placeholder hook for future Google Sheets / REST backend synchronization.
- * Can be wired to fetch(BACKEND_SYNC_ENDPOINT, { method: 'POST', body: JSON.stringify(state) })
+ * Explicitly triggered by an authorized Admin only when the database is empty.
+ * Seeds 8 sample rooms (2 per floor) + 4 floor timestamps in one atomic batch.
  */
-export async function syncToRemoteBackend(_state: SiparapStoreState): Promise<void> {
-  if (!BACKEND_SYNC_ENDPOINT) return;
-  // Ready for backend / Google Apps Script POST integration
+export async function seedInitialSampleRooms(): Promise<void> {
+  const sampleRooms: Array<{ id: string } & RoomWritePayload> = [
+    {
+      id: 'l1-101',
+      floor: 'lantai-1',
+      roomNumber: '101',
+      patientName: 'Ahmad Fauzan',
+      address: 'Jl. Pangeran Antasari No. 14, Amuntai',
+      doctorName: 'dr. Hendra Wijaya, Sp.PD',
+    },
+    {
+      id: 'l1-102',
+      floor: 'lantai-1',
+      roomNumber: '102',
+      patientName: '',
+      address: '',
+      doctorName: '',
+    },
+    {
+      id: 'l2-201',
+      floor: 'lantai-2',
+      roomNumber: '201',
+      patientName: 'Hj. Norhayati',
+      address: 'Jl. Veteran Gang Kenanga No. 21',
+      doctorName: 'dr. Budi Santoso, Sp.B',
+    },
+    {
+      id: 'l2-202',
+      floor: 'lantai-2',
+      roomNumber: '202',
+      patientName: '',
+      address: '',
+      doctorName: '',
+    },
+    {
+      id: 'l3-301',
+      floor: 'lantai-3',
+      roomNumber: '301',
+      patientName: 'H. Syamsuddin Noor',
+      address: 'Jl. Lambung Mangkurat No. 42',
+      doctorName: 'dr. Arif Rahman, Sp.JP',
+    },
+    {
+      id: 'l3-302',
+      floor: 'lantai-3',
+      roomNumber: '302',
+      patientName: '',
+      address: '',
+      doctorName: '',
+    },
+    {
+      id: 'nf-01',
+      floor: 'nifas',
+      roomNumber: 'Nifas 01',
+      patientName: 'Nurul Hidayah',
+      address: 'Jl. Banua Anyar RT 04 No. 11',
+      doctorName: 'dr. Dewi Kartika, Sp.OG',
+    },
+    {
+      id: 'nf-02',
+      floor: 'nifas',
+      roomNumber: 'Nifas 02',
+      patientName: '',
+      address: '',
+      doctorName: '',
+    },
+  ];
+
+  try {
+    const batch = writeBatch(db);
+    for (const floor of FLOORS) {
+      batch.set(doc(db, 'floors', floor.key), {
+        label: floor.label,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    for (const room of sampleRooms) {
+      batch.set(doc(db, 'rooms', room.id), {
+        floor: room.floor,
+        roomNumber: room.roomNumber,
+        patientName: room.patientName,
+        address: room.address,
+        doctorName: room.doctorName,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'rooms');
+  }
 }
 
-export function loadAdminSession(): boolean {
+export function loadAdminUnlockSession(): boolean {
   try {
-    return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true';
+    return sessionStorage.getItem(ADMIN_UNLOCK_KEY) === 'true';
   } catch {
     return false;
   }
 }
 
-export function saveAdminSession(isAdmin: boolean): void {
+export function saveAdminUnlockSession(unlocked: boolean): void {
   try {
-    if (isAdmin) {
-      sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
+    if (unlocked) {
+      sessionStorage.setItem(ADMIN_UNLOCK_KEY, 'true');
     } else {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+      sessionStorage.removeItem(ADMIN_UNLOCK_KEY);
     }
   } catch {
-    // Ignore sessionStorage restrictions
+    // Ignore storage restriction
   }
-}
-
-export function getFloorLabel(floorKey: FloorKey): string {
-  return FLOORS.find((f) => f.key === floorKey)?.label ?? floorKey;
 }

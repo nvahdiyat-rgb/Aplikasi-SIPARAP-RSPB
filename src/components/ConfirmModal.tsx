@@ -7,7 +7,8 @@ interface ConfirmModalProps {
   description: string;
   confirmLabel: string;
   variant?: 'warning' | 'danger';
-  onConfirm: () => void;
+  isBusy?: boolean;
+  onConfirm: () => Promise<void> | void;
   onCancel: () => void;
 }
 
@@ -17,17 +18,18 @@ export function ConfirmModal({
   description,
   confirmLabel,
   variant = 'warning',
+  isBusy = false,
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape' && !isBusy) onCancel();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onCancel]);
+  }, [isOpen, isBusy, onCancel]);
 
   if (!isOpen) return null;
 
@@ -40,7 +42,7 @@ export function ConfirmModal({
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel();
+        if (e.target === e.currentTarget && !isBusy) onCancel();
       }}
     >
       <div className="animate-modal-enter w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
@@ -63,9 +65,10 @@ export function ConfirmModal({
 
           <button
             type="button"
+            disabled={isBusy}
             onClick={onCancel}
             aria-label="Tutup konfirmasi"
-            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 cursor-pointer"
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
@@ -74,21 +77,23 @@ export function ConfirmModal({
         <div className="mt-6 flex items-center justify-end gap-2.5">
           <button
             type="button"
+            disabled={isBusy}
             onClick={onCancel}
-            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 cursor-pointer"
+            className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
           >
             Batal
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer ${
+            disabled={isBusy}
+            onClick={() => void onConfirm()}
+            className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-semibold text-white transition-colors disabled:opacity-60 cursor-pointer ${
               isDanger
                 ? 'bg-red-600 hover:bg-red-700 focus-visible:outline-red-600'
                 : 'bg-amber-600 hover:bg-amber-700 focus-visible:outline-amber-600'
             }`}
           >
-            {confirmLabel}
+            {isBusy ? 'Memproses...' : confirmLabel}
           </button>
         </div>
       </div>

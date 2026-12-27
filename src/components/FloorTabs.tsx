@@ -17,7 +17,6 @@ const FLOOR_GRADIENTS: Record<
     activeAccentText: string;
     inactiveHover: string;
     summaryGradient: string;
-    barFill: string;
   }
 > = {
   'lantai-1': {
@@ -26,7 +25,6 @@ const FLOOR_GRADIENTS: Record<
     activeAccentText: 'text-emerald-100',
     inactiveHover: 'hover:border-teal-300/80 hover:bg-white/95',
     summaryGradient: 'from-white/85 via-white/85 to-emerald-50/80',
-    barFill: 'bg-emerald-600',
   },
   'lantai-2': {
     activeCard:
@@ -34,7 +32,6 @@ const FLOOR_GRADIENTS: Record<
     activeAccentText: 'text-sky-100',
     inactiveHover: 'hover:border-sky-300/80 hover:bg-white/95',
     summaryGradient: 'from-white/85 via-white/85 to-sky-50/80',
-    barFill: 'bg-sky-600',
   },
   'lantai-3': {
     activeCard:
@@ -42,7 +39,6 @@ const FLOOR_GRADIENTS: Record<
     activeAccentText: 'text-blue-100',
     inactiveHover: 'hover:border-indigo-300/80 hover:bg-white/95',
     summaryGradient: 'from-white/85 via-white/85 to-indigo-50/80',
-    barFill: 'bg-indigo-600',
   },
   nifas: {
     activeCard:
@@ -50,9 +46,21 @@ const FLOOR_GRADIENTS: Record<
     activeAccentText: 'text-rose-100',
     inactiveHover: 'hover:border-rose-300/80 hover:bg-white/95',
     summaryGradient: 'from-white/85 via-white/85 to-rose-50/80',
-    barFill: 'bg-rose-600',
   },
 };
+
+function getOccupancyBarColor(pct: number, isSelected: boolean): string {
+  if (pct < 50) {
+    return isSelected ? 'bg-purple-400' : 'bg-purple-600';
+  }
+  if (pct <= 80) {
+    return isSelected ? 'bg-blue-400' : 'bg-blue-600';
+  }
+  if (pct <= 90) {
+    return isSelected ? 'bg-yellow-300' : 'bg-yellow-500';
+  }
+  return isSelected ? 'bg-red-400' : 'bg-red-600';
+}
 
 export function FloorTabs({
   activeFloor,
@@ -120,15 +128,14 @@ export function FloorTabs({
 
               {/* Visual Occupancy Progress Bar */}
               <div
-                className={`mt-2.5 h-1.5 w-full overflow-hidden rounded-full ${
-                  isSelected ? 'bg-white/25' : 'bg-slate-200/80'
+                className={`mt-2.5 h-2 w-full overflow-hidden rounded-full ${
+                  isSelected ? 'bg-black/25 ring-1 ring-white/20' : 'bg-slate-200/90'
                 }`}
+                title={`${pct}% keterisian kamar`}
                 aria-hidden="true"
               >
                 <div
-                  className={`h-full rounded-full transition-all ${
-                    isSelected ? 'bg-white' : theme.barFill
-                  }`}
+                  className={`h-full rounded-full transition-all ${getOccupancyBarColor(pct, isSelected)}`}
                   style={{ width: `${pct}%` }}
                 />
               </div>
